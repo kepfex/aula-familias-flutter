@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/network/api_client.dart';
 import '../auth/auth_service.dart';
 import '../auth/session.dart';
+import '../notifications/push_test_card.dart';
 import 'student.dart';
 import 'student_service.dart';
 
@@ -158,6 +160,7 @@ class _StudentsScreenState extends State<StudentsScreen>
                   subtitle: Text('Apoderado · ${current.code ?? "Sin código"}'),
                 ),
               ),
+              if (kDebugMode) const PushTestCard(),
               const SizedBox(height: 16),
               if (loading)
                 const LinearProgressIndicator()

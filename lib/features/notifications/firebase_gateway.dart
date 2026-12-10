@@ -1,0 +1,38 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+
+import '../../firebase_options.dart';
+import 'push_probe.dart';
+
+class FirebaseGateway implements PushGateway {
+  FirebaseMessaging get _messaging => FirebaseMessaging.instance;
+
+  @override
+  Future<void> initialize() async {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  }
+
+  @override
+  Future<bool> allowNotifications() async {
+    final settings = await _messaging.requestPermission();
+    return settings.authorizationStatus == AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional;
+  }
+
+  @override
+  Future<String?> registrationToken() => _messaging.getToken();
+
+  @override
+  Stream<String> get tokens => _messaging.onTokenRefresh;
+
+  @override
+  Stream<String> get messages => FirebaseMessaging.onMessage.map((event) {
+    final parts = [
+      event.notification?.title,
+      event.notification?.body,
+    ].whereType<String>().where((text) => text.trim().isNotEmpty);
+    return parts.isEmpty ? 'Mensaje recibido' : parts.join(' · ');
+  });
+}

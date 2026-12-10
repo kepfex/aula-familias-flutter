@@ -56,3 +56,10 @@ app.*.map.json
 key.properties
 *firebase-adminsdk*.json
 service-account*.json
+
+# Configuración de desarrollo generada por flutterfire configure
+/lib/firebase_options.dart
+/android/app/google-services.json
+/firebase.json
+/.firebaserc
+/firebase-debug.log

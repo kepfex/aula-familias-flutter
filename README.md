@@ -22,3 +22,11 @@ Cada inicio crea una sesión. POST /mobile/auth/logout revoca la sesión corresp
 2. Cierra la app y deja vencer el JWT. Con el servidor y el túnel USB activos, abre de nuevo. Debe recuperarse la familia sin ingresar la contraseña mientras la sesión móvil siga vigente.
 3. Detén Laravel y abre la app. Reanuda el servidor y pulsa Reintentar.
 4. Cierra sesión y abre de nuevo. Comprueba que se muestre el login y que otra cuenta vea únicamente sus estudiantes.
+
+## Notificaciones de prueba en Android (M6)
+
+En un clon nuevo, instala Firebase CLI y FlutterFire CLI, inicia sesión con `firebase login` y ejecuta `flutterfire configure --platforms=android` antes de compilar. Elige el proyecto de desarrollo y verifica el paquete `pe.devfex.aula_familias`. La configuración de Firebase se genera localmente. Si faltan los paquetes, ejecuta `flutter pub add firebase_core firebase_messaging` antes de configurar.
+
+En modo debug, inicia sesión, abre Mis estudiantes y pulsa Activar avisos. Copia el token FCM en el envío de prueba de Firebase Console. Envía un mensaje genérico con la app en segundo plano y otro con ella abierta. El primero aparece en la bandeja de Android y el segundo en la tarjeta de la sesión activa.
+
+La consola dirige los mensajes a una instalación. Para esta fase usa solo contenido ficticio. Salir de la cuenta descarta los datos y escuchas de la tarjeta, pero Android aún puede presentar mensajes de prueba enviados a ese token. La vinculación de la instalación con una sesión en Laravel corresponde a M7.
