@@ -51,13 +51,26 @@ void main() {
         MockClient((req) async {
           Response json(Object value) =>
               Response.bytes(utf8.encode(jsonEncode(value)), 200);
-          if (req.url.path == '/api/auth/login') {
+          Response pair(String access, String refresh) => json({
+            'token': access,
+            'refresh_token': refresh,
+            'email': 'a@example.org',
+            'available_profiles': [
+              if (guardian) {'type': 'guardian', 'code': 'P1'},
+            ],
+          });
+          if (req.url.path == '/api/mobile/auth/login') {
             expect(req.method, 'POST');
-            return json({'token': first});
+            return pair(first, 'secret1');
           }
           expect(
             req.headers['Authorization'],
-            anyOf('Bearer $first', 'Bearer $next'),
+            anyOf(
+              'Bearer $first',
+              'Bearer $next',
+              'Bearer secret1',
+              'Bearer secret2',
+            ),
           );
           switch (req.url.path) {
             case '/api/auth/me':
@@ -68,11 +81,12 @@ void main() {
                   if (guardian) {'type': 'guardian', 'code': 'P1'},
                 ],
               });
-            case '/api/auth/refresh':
+            case '/api/mobile/auth/refresh':
+              expect(req.headers['Authorization'], 'Bearer secret1');
               expect(req.method, 'POST');
               refreshCount++;
-              return json({'token': next});
-            case '/api/auth/logout':
+              return pair(next, 'secret2');
+            case '/api/mobile/auth/logout':
               logoutCount++;
               return Response('{}', 200);
             case '/api/guardian/students':
@@ -102,11 +116,11 @@ void main() {
   });
   test('Restaura, renueva una vez, consulta estudiantes y cierra', () async {
     await auth.login('test@example.org', 'example');
-    expect(storage.value, first);
+    expect(jsonDecode(storage.value!)['token'], first);
     final session = (await auth.restore())!;
     final renewed = await auth.renewIfNeeded(session);
     expect(renewed.code, 'P1');
-    expect(storage.value, next);
+    expect(jsonDecode(storage.value!)['refresh_token'], 'secret2');
     await auth.renewIfNeeded(renewed);
     expect(refreshCount, 1);
     final rows = await StudentService(auth.api).students(renewed.token);
@@ -134,5 +148,34 @@ void main() {
     );
     expect(storage.value, isNull);
     expect(logoutCount, 1);
+  });
+
+  test(
+    'Un JWT vencido al abrir usa la credencial móvil y guarda el nuevo par',
+    () async {
+      await auth.login('test@example.org', 'password');
+      status = 401;
+      expect((await auth.restore())!.token, next);
+      expect(refreshCount, 1);
+      expect(jsonDecode(storage.value!)['refresh_token'], 'secret2');
+    },
+  );
+
+  test('Dos renovaciones simultáneas comparten un intercambio', () async {
+    final session = await auth.login('test@example.org', 'password');
+    final results = await Future.wait([
+      auth.renewIfNeeded(session),
+      auth.renewIfNeeded(session),
+    ]);
+    expect(results.map((value) => value.token), [next, next]);
+    expect(refreshCount, 1);
+  });
+
+  test('Un fallo temporal conserva el par móvil', () async {
+    await auth.login('test@example.org', 'password');
+    status = 500;
+    await expectLater(auth.restore(), throwsA(isA<ApiError>()));
+    expect(jsonDecode(storage.value!)['refresh_token'], 'secret1');
+    expect(refreshCount, 0);
   });
 }

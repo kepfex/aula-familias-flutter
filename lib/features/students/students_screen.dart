@@ -74,8 +74,15 @@ class _StudentsScreenState extends State<StudentsScreen>
     });
     try {
       current = await widget.auth.renewIfNeeded(current);
-      final rows = await StudentService(widget.auth.api)
-          .students(current.token);
+      final service = StudentService(widget.auth.api);
+      List<Student> rows;
+      try {
+        rows = await service.students(current.token);
+      } on ApiError catch (e) {
+        if (e.status != 401) rethrow;
+        current = await widget.auth.renewIfNeeded(current, force: true);
+        rows = await service.students(current.token);
+      }
       if (!mounted) return;
       students = rows;
       scheduleRenewal();

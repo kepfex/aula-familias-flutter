@@ -35,7 +35,7 @@ class ApiClient {
       final status = response.statusCode;
       if (status == 401) {
         throw ApiError(
-          path == '/auth/login'
+          path.endsWith('/login')
               ? 'Revisa el correo, la contraseña y el estado de la cuenta.'
               : 'Tu sesión venció. Vuelve a ingresar.',
           status,
@@ -50,7 +50,7 @@ class ApiClient {
       if (status < 200 || status >= 300) {
         throw ApiError('Error HTTP $status en $path.', status);
       }
-      if (path == '/auth/logout') return {};
+      if (path.endsWith('/logout')) return {};
       final json = jsonDecode(utf8.decode(response.bodyBytes));
       if (json is Map<String, dynamic>) return json;
       throw const FormatException();
