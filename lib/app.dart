@@ -54,9 +54,11 @@ class _AulaFamiliasState extends State<AulaFamilias> {
   Future<void> clearLocal() async {
     setState(() => checking = true);
     try {
-      await widget.auth.forget();
+      final confirmed = await widget.auth.closeStoredSession();
       if (mounted) {
-        exit('Se borró la sesión local. No se confirmó el cierre remoto.');
+        exit(
+          confirmed ? null : 'Sesión cerrada en el celular. Revocación pendiente de conexión.',
+        );
       }
     } on ApiError catch (e) {
       failure = e.message;

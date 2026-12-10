@@ -15,6 +15,13 @@ class FirebaseGateway implements PushGateway {
   }
 
   @override
+  Future<bool> alreadyAllowed() async {
+    final settings = await _messaging.getNotificationSettings();
+    return settings.authorizationStatus == AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional;
+  }
+
+  @override
   Future<bool> allowNotifications() async {
     final settings = await _messaging.requestPermission();
     return settings.authorizationStatus == AuthorizationStatus.authorized ||

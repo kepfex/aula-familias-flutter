@@ -8,7 +8,14 @@ import 'features/auth/auth_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  final storage = SecureTokenStore();
   runApp(
-    AulaFamilias(AuthService(ApiClient(http.Client()), SecureTokenStore())),
+    AulaFamilias(
+      AuthService(
+        ApiClient(http.Client()),
+        storage,
+        installationKey: storage.installationKey,
+      ),
+    ),
   );
 }

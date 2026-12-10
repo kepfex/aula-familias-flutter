@@ -87,6 +87,7 @@ void main() {
               refreshCount++;
               return pair(next, 'secret2');
             case '/api/mobile/auth/logout':
+              if (status == 503) return Response('', 503);
               logoutCount++;
               return Response('{}', 200);
             case '/api/guardian/students':
@@ -178,4 +179,19 @@ void main() {
     expect(jsonDecode(storage.value!)['refresh_token'], 'secret1');
     expect(refreshCount, 0);
   });
+
+  test(
+    'Al salir sin red guarda solo la baja y la reintenta al abrir',
+    () async {
+      final current = await auth.login('test@example.org', 'password');
+      status = 503;
+      expect(await auth.logout(current), false);
+      expect(jsonDecode(storage.value!), {'pending_logout': 'secret1'});
+      expect(await auth.restore(), isNull);
+      expect(storage.value, isNotNull);
+      status = 200;
+      expect(await auth.restore(), isNull);
+      expect(storage.value, isNull);
+    },
+  );
 }

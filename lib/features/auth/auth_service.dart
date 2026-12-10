@@ -7,7 +7,8 @@ import 'session.dart';
 class AuthService {
   final ApiClient api;
   final TokenStore store;
-  AuthService(this.api, this.store);
+  final Future<String> Function()? installationKey;
+  AuthService(this.api, this.store, {this.installationKey});
 
   Future<T> _storage<T>(Future<T> Function() action) async {
     try {
@@ -17,6 +18,14 @@ class AuthService {
         'No se pudo acceder al almacenamiento seguro. Reintenta.',
       );
     }
+  }
+
+  Future<bool> _retryLogout() async {
+    final raw = await _storage(store.read);
+    if (raw == null || !raw.startsWith('{"pending_logout":')) return false;
+    final pending = jsonDecode(raw)['pending_logout'] as String;
+    if (await _revoke('', pending)) await forget();
+    return true;
   }
 
   // M5 almacenaba solo el JWT. Se conserva hasta que venza o se cierre sesión.
@@ -75,15 +84,22 @@ class AuthService {
   }
 
   Future<Session> login(String email, String password) async {
+    await _retryLogout();
     final data = await api.request(
       '/mobile/auth/login',
-      body: {'email': email.trim(), 'password': password},
+      body: {
+        'email': email.trim(),
+        'password': password,
+        if (installationKey != null)
+          'installation_key': await _storage(installationKey!),
+      },
     );
     return _accept(data);
   }
 
   Future<Session?> restore() async {
     try {
+      if (await _retryLogout()) return null;
       final saved = await _read();
       if (saved == null) return null;
       try {
@@ -134,8 +150,20 @@ class AuthService {
   Future<void> forget() => _storage(store.clear);
 
   Future<bool> logout(Session session) async {
+    return closeStoredSession();
+  }
+
+  Future<bool> closeStoredSession() async {
     final saved = await _read();
-    await forget();
-    return _revoke(session.token, saved?.refresh);
+    if (saved == null) return true;
+    final refresh = saved.refresh;
+    if (refresh == null) {
+      await forget();
+      return _revoke(saved.access, null);
+    }
+    await _storage(() => store.write(jsonEncode({'pending_logout': refresh})));
+    final confirmed = await _revoke(saved.access, refresh);
+    if (confirmed) await forget();
+    return confirmed;
   }
 }

@@ -19,6 +19,7 @@ class ApiClient {
   Future<Map<String, dynamic>> request(
     String path, {
     String? token,
+    String? method,
     Map<String, String>? body,
   }) async {
     final headers = {
@@ -28,9 +29,13 @@ class ApiClient {
     };
     final uri = Uri.parse('${ApiConfig.baseUrl}$path');
     try {
-      final request = body == null
-          ? client.get(uri, headers: headers)
-          : client.post(uri, headers: headers, body: jsonEncode(body));
+      final request = switch (method ?? (body == null ? 'GET' : 'POST')) {
+        'GET' => client.get(uri, headers: headers),
+        'POST' => client.post(uri, headers: headers, body: jsonEncode(body)),
+        'PUT' => client.put(uri, headers: headers, body: jsonEncode(body)),
+        'DELETE' => client.delete(uri, headers: headers),
+        _ => throw ArgumentError('Método HTTP inválido'),
+      };
       final response = await request.timeout(ApiConfig.timeout);
       final status = response.statusCode;
       if (status == 401) {

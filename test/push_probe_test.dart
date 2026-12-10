@@ -15,6 +15,8 @@ class FakeGateway implements PushGateway {
   }
 
   @override
+  Future<bool> alreadyAllowed() async => allowed;
+  @override
   Future<bool> allowNotifications() async => allowed;
   @override
   Future<String?> registrationToken() async {
@@ -33,7 +35,7 @@ void main() {
   late PushProbe probe;
   setUp(() {
     gateway = FakeGateway();
-    probe = PushProbe(gateway, () {});
+    probe = PushProbe(gateway, () {}, (token) async {});
   });
   tearDown(() async {
     probe.dispose();
@@ -63,6 +65,7 @@ void main() {
       await Future.wait([probe.activate(), probe.activate()]);
       expect(gateway.requests, 1);
       gateway.updates.add('second');
+      await Future<void>.delayed(Duration.zero);
       gateway.notices.add('Aviso de prueba');
       expect(probe.token, 'second');
       expect(probe.lastMessage, 'Aviso de prueba');
@@ -77,4 +80,36 @@ void main() {
     expect(gateway.notices.hasListener, isFalse);
     expect(gateway.updates.hasListener, isFalse);
   });
+
+  test('Listo exige confirmación del backend y permite reintentar', () async {
+    var offline = true;
+    probe.dispose();
+    probe = PushProbe(gateway, () {}, (value) async {
+      if (offline) throw Exception('sin conexión');
+    });
+    await probe.activate();
+    expect(probe.status, ProbeStatus.failed);
+    offline = false;
+    await probe.activate(ask: false);
+    expect(probe.status, ProbeStatus.ready);
+  });
+
+  test(
+    'Rotaciones conservan el último token y revocan al perder permiso',
+    () async {
+      final calls = <String?>[];
+      probe.dispose();
+      probe = PushProbe(gateway, () {}, (value) async {
+        calls.add(value);
+      });
+      await probe.activate(ask: false);
+      gateway.updates.add('second');
+      gateway.updates.add('third');
+      await Future<void>.delayed(Duration.zero);
+      gateway.allowed = false;
+      await probe.activate(ask: false);
+      expect(calls, ['first', 'third', null]);
+      expect(probe.token, isNull);
+    },
+  );
 }
