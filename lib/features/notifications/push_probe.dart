@@ -18,7 +18,8 @@ class PushProbe {
   final PushGateway gateway;
   final void Function() changed;
   final Future<void> Function(String? token) register;
-  PushProbe(this.gateway, this.changed, this.register);
+  PushProbe(this.gateway, this.changed, this.register, {this.onNotice});
+  final void Function()? onNotice;
 
   ProbeStatus status = ProbeStatus.idle;
   String? token;
@@ -56,6 +57,7 @@ class PushProbe {
       _messages ??= gateway.messages.listen((message) {
         if (_disposed || !_allowed) return;
         lastMessage = message;
+        onNotice?.call();
         changed();
       }, onError: (Object e) => _fail('recibir el aviso', e));
       _tokens ??= gateway.tokens.listen((value) {
