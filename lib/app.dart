@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'core/network/api_client.dart';
+import 'core/ui/acp_theme.dart';
 import 'features/auth/auth_service.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/session.dart';
@@ -110,9 +111,9 @@ class _AulaFamiliasState extends State<AulaFamilias> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Aula Familias',
+    title: 'Aula Familias ACP',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(colorSchemeSeed: const Color(0xff584197)),
+    theme: buildAcpTheme(),
     home: screen(),
   );
 }

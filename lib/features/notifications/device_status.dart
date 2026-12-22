@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/ui/acp_theme.dart';
 import 'push_diagnostic.dart';
 import 'push_probe.dart';
 
@@ -7,11 +8,20 @@ class DeviceStatus extends StatelessWidget {
   final PushProbe probe;
   const DeviceStatus(this.probe, {super.key});
 
+  static AcpTone toneFor(ProbeStatus status) => switch (status) {
+    ProbeStatus.ready => AcpTone.success,
+    ProbeStatus.activating => AcpTone.info,
+    ProbeStatus.denied || ProbeStatus.retrying => AcpTone.warning,
+    ProbeStatus.failed => AcpTone.error,
+    ProbeStatus.idle => AcpTone.neutral,
+  };
+
   @override
   Widget build(BuildContext context) {
     final status = probe.status;
     final issue = probe.diagnostic;
     final theme = Theme.of(context);
+    final tone = toneFor(status);
     final title = switch (status) {
       ProbeStatus.idle => 'Activa las notificaciones',
       ProbeStatus.activating => 'Comprobando notificaciones',
@@ -22,7 +32,8 @@ class DeviceStatus extends StatelessWidget {
     };
     final icon = switch (status) {
       ProbeStatus.ready => Icons.check_circle_outline,
-      ProbeStatus.denied || ProbeStatus.failed => Icons.error_outline,
+      ProbeStatus.denied => Icons.notifications_off_outlined,
+      ProbeStatus.failed => Icons.error_outline,
       ProbeStatus.retrying => Icons.refresh,
       _ => Icons.notifications_outlined,
     };
@@ -40,6 +51,12 @@ class DeviceStatus extends StatelessWidget {
         status != ProbeStatus.activating &&
         (!showIssue || issue?.offerRetry != false);
     return Card(
+      key: ValueKey('push-status-${status.name}'),
+      color: tone.background,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: tone.border),
+        borderRadius: BorderRadius.circular(18),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -48,18 +65,23 @@ class DeviceStatus extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, color: theme.colorScheme.primary),
-                const SizedBox(width: 10),
+                AcpIconTile(icon, tone: tone),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Text(title, style: theme.textTheme.titleMedium),
+                  child: Text(
+                    title,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: tone.foreground,
+                    ),
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            Text(label),
+            Text(label, style: TextStyle(color: tone.foreground)),
             if (status == ProbeStatus.activating) ...[
               const SizedBox(height: 12),
-              const LinearProgressIndicator(),
+              LinearProgressIndicator(color: tone.foreground),
             ],
             if (showIssue && issue != null) ...[
               const SizedBox(height: 8),
@@ -83,6 +105,7 @@ class DeviceStatus extends StatelessWidget {
                       status == ProbeStatus.denied ||
                       issue?.stage == PushStage.permission,
                 ),
+                style: TextButton.styleFrom(foregroundColor: tone.foreground),
                 child: Text(switch (status) {
                   ProbeStatus.idle => 'Activar notificaciones',
                   ProbeStatus.denied => 'Volver a comprobar',

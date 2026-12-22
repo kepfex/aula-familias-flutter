@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/network/api_client.dart';
+import '../../core/ui/acp_theme.dart';
 import '../auth/auth_service.dart';
 import '../auth/session.dart';
 import '../notifications/device_status.dart';
@@ -12,6 +13,7 @@ import '../notifications/push_probe.dart';
 import 'family_data.dart';
 import 'family_charts.dart';
 import 'student.dart';
+import 'student_selector.dart';
 import 'student_service.dart';
 
 class StudentsScreen extends StatefulWidget {
@@ -328,7 +330,7 @@ class _StudentsScreenState extends State<StudentsScreen>
   }
 
   Widget heading(String text) => Padding(
-    padding: const EdgeInsets.fromLTRB(6, 16, 6, 8),
+    padding: const EdgeInsets.fromLTRB(2, 16, 2, 10),
     child: Text(text, style: Theme.of(context).textTheme.titleMedium),
   );
 
@@ -339,28 +341,14 @@ class _StudentsScreenState extends State<StudentsScreen>
     ],
   );
 
-  Widget selector() => Card(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<int>(
-          isExpanded: true,
-          value: selected,
-          items: [
-            for (final student in students)
-              DropdownMenuItem(
-                value: student.id,
-                child: Text(student.name, overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: (id) {
-            if (id == null || id == selected) return;
-            setState(() => selected = id);
-            refreshData();
-          },
-        ),
-      ),
-    ),
+  Widget selector() => StudentSelector(
+    students: students,
+    selected: selected,
+    onSelected: (id) {
+      if (id == selected) return;
+      setState(() => selected = id);
+      refreshData();
+    },
   );
 
   void move(int direction) {
@@ -441,32 +429,74 @@ class _StudentsScreenState extends State<StudentsScreen>
     final marks = rowsOf(day, 'marks');
     final closed = day['closed'] == true;
     final title = today ? 'Hoy' : shortDay(day['date'] as String);
+    final state = closed ? day['label'].toString() : 'En curso';
+    final theme = Theme.of(context);
     return Card(
-      color: today ? Theme.of(context).colorScheme.primaryContainer : null,
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              '$title · ${closed ? day["label"] : "En curso"}',
-              style: Theme.of(context).textTheme.titleMedium,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const AcpIconTile(Icons.calendar_today_outlined),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: theme.textTheme.titleMedium),
+                      if (today)
+                        Text(shortDay(day['date'] as String),
+                          style: theme.textTheme.bodySmall),
+                      const SizedBox(height: 5),
+                      AcpPill(state, tone: AcpTone.attendance(state)),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            if (marks.isEmpty) const Text('Sin marcaciones'),
-            for (final mark in marks)
+            const SizedBox(height: 12),
+            if (marks.isEmpty)
+              Text('Sin marcaciones', style: theme.textTheme.bodyMedium?.copyWith(
+                color: acpMuted,
+              )),
+            for (final mark in marks) ...[
+              const Divider(),
               Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Wrap(
-                  spacing: 10,
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      mark['time'] as String,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    Icon(
+                      mark['event'] == 'Entrada' ? Icons.login : Icons.logout,
+                      size: 20, color: acpMuted,
                     ),
-                    Text('${mark["event"]} · ${mark["label"]}'),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(mark['event'].toString(),
+                            style: theme.textTheme.titleSmall),
+                          const SizedBox(height: 4),
+                          Text(mark['time'] as String,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            )),
+                          const SizedBox(height: 4),
+                          AcpPill(
+                            mark['label'].toString(),
+                            tone: AcpTone.attendance(mark['label'].toString()),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
+            ],
           ],
         ),
       ),
@@ -474,8 +504,9 @@ class _StudentsScreenState extends State<StudentsScreen>
   }
 
   List<Widget> attendance() {
-    if (students.isEmpty)
+    if (students.isEmpty) {
       return [heading('Aún no tienes estudiantes vinculados.')];
+    }
     final data = report;
     final days = data == null ? <RowData>[] : rowsOf(data);
     final today = days.where((d) => d['date'] == isoDay(limaToday()));
@@ -487,19 +518,22 @@ class _StudentsScreenState extends State<StudentsScreen>
         if (today.isEmpty)
           Card(
             child: ListTile(
+              contentPadding: const EdgeInsets.all(14),
+              leading: const AcpIconTile(Icons.calendar_today_outlined),
               title: const Text('Hoy · Sin marcaciones'),
               subtitle: Text(shortDay(isoDay(limaToday()))),
             ),
           )
         else
           dayCard(today.first, today: true),
-        TextButton(
+        OutlinedButton.icon(
           onPressed: () {
             anchor = limaToday();
             period = Period.day;
             navigate(1);
           },
-          child: const Text('Ver historial de asistencia'),
+          icon: const Icon(Icons.history),
+          label: const Text('Ver historial de asistencia'),
         ),
         heading('Este mes · hasta el ${shortDay(data["to"] as String)}'),
         FamilyCharts(days),
@@ -509,7 +543,14 @@ class _StudentsScreenState extends State<StudentsScreen>
               ? 'Registro del día'
               : '${shortDay(data["from"] as String)} – ${shortDay(data["to"] as String)}',
         ),
-        if (days.isEmpty) const Text('Sin registros en este periodo.'),
+        if (days.isEmpty)
+          const Card(
+            child: ListTile(
+              contentPadding: EdgeInsets.all(16),
+              leading: AcpIconTile(Icons.event_busy_outlined, tone: AcpTone.neutral),
+              title: Text('Sin registros en este periodo.'),
+            ),
+          ),
         for (final day in days) dayCard(day),
       ],
     ];
@@ -530,14 +571,33 @@ class _StudentsScreenState extends State<StudentsScreen>
           color: fresh
               ? Theme.of(context).colorScheme.secondaryContainer
               : null,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: fresh ? AcpTone.info.border : acpBorder),
+          ),
           child: ListTile(
-            leading: Icon(
+            contentPadding: const EdgeInsets.all(14),
+            leading: AcpIconTile(
               fresh ? Icons.mark_email_unread_outlined : Icons.drafts_outlined,
+              tone: fresh ? AcpTone.info : AcpTone.neutral,
             ),
-            title: Text(names[row['student_id']] ?? 'Estudiante'),
-            subtitle: Text(
-              '${row["event"]} · ${stamp.substring(11, 16)}\n'
-              '${fresh ? "Marcar como leído" : "Leído"}',
+            title: Text(names[row['student_id']] ?? 'Estudiante',
+              style: Theme.of(context).textTheme.titleMedium),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('${row["event"]} · ${stamp.substring(11, 16)}'),
+                  const SizedBox(height: 4),
+                  Text(fresh ? 'Marcar como leído' : 'Leído',
+                    style: TextStyle(
+                      color: fresh ? acpBlue : acpMuted,
+                      fontWeight: fresh ? FontWeight.w700 : FontWeight.w400,
+                    )),
+                ],
+              ),
             ),
             onTap: fresh && !reading.contains(row['id']) && !fetching && !paging
                 ? () => markRead(row)
@@ -547,7 +607,20 @@ class _StudentsScreenState extends State<StudentsScreen>
       );
     }
     return [
-      heading('Avisos de asistencia · $unread sin leer'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(2, 6, 2, 8),
+        child: Wrap(
+          spacing: 10,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('Avisos de asistencia',
+              style: Theme.of(context).textTheme.titleMedium),
+            AcpPill('$unread sin leer',
+              tone: unread > 0 ? AcpTone.info : AcpTone.neutral),
+          ],
+        ),
+      ),
       ...cards,
       if (inboxError != null)
         retry(inboxError!)
@@ -568,23 +641,40 @@ class _StudentsScreenState extends State<StudentsScreen>
   List<Widget> options() => [
     Card(
       child: ListTile(
-        leading: const Icon(Icons.account_circle_outlined),
-        title: Text(current.email),
+        contentPadding: const EdgeInsets.all(14),
+        leading: const AcpIconTile(Icons.person_outline),
+        title: Text(current.email,
+          style: Theme.of(context).textTheme.titleMedium),
         subtitle: Text('Apoderado · ${current.code ?? "Sin código"}'),
       ),
     ),
     DeviceStatus(probe),
     heading('Mis estudiantes'),
-    for (final s in students)
-      ListTile(
-        leading: const Icon(Icons.school_outlined),
-        title: Text(s.name),
-        subtitle: Text(s.code),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () {
-          selected = s.id;
-          navigate(0);
-        },
+    if (students.isEmpty && !loading && error == null)
+      const Text('Aún no tienes estudiantes vinculados.'),
+    if (students.isNotEmpty)
+      Card(
+        child: Column(
+          children: [
+            for (var i = 0; i < students.length; i++) ...[
+              if (i > 0) const Divider(indent: 16, endIndent: 16),
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14, vertical: 5,
+                ),
+                leading: const AcpIconTile(Icons.school_outlined),
+                title: Text(students[i].name,
+                  style: Theme.of(context).textTheme.titleSmall),
+                subtitle: Text(students[i].code),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  selected = students[i].id;
+                  navigate(0);
+                },
+              ),
+            ],
+          ],
+        ),
       ),
     OutlinedButton.icon(
       onPressed: loading ? null : logout,
@@ -600,9 +690,17 @@ class _StudentsScreenState extends State<StudentsScreen>
     }
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          ['Aula Familias', 'Asistencia', 'Notificaciones', 'Mi cuenta'][tab],
-        ),
+        title: tab == 0
+            ? Row(
+                children: [
+                  Image.asset(acpCrest, width: 25, height: 30,
+                    fit: BoxFit.contain, excludeFromSemantics: true),
+                  const SizedBox(width: 8),
+                  const Expanded(child: Text('Aula Familias ACP',
+                    overflow: TextOverflow.ellipsis)),
+                ],
+              )
+            : Text(['Aula Familias ACP', 'Asistencia', 'Notificaciones', 'Mi cuenta'][tab]),
         actions: [
           IconButton(
             tooltip: 'Actualizar',
@@ -655,7 +753,7 @@ class _StudentsScreenState extends State<StudentsScreen>
             ),
             label: 'Avisos',
           ),
-          const NavigationDestination(icon: Icon(Icons.menu), label: 'Menú'),
+          const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Cuenta'),
         ],
       ),
     );

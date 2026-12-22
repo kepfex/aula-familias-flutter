@@ -38,11 +38,11 @@ android {
         create("dev") {
             dimension = "environment"
             applicationIdSuffix = ".dev"
-            manifestPlaceholders["appLabel"] = "Aula Familias DEV"
+            manifestPlaceholders["appLabel"] = "Aula Familias ACP DEV"
         }
         create("prod") {
             dimension = "environment"
-            manifestPlaceholders["appLabel"] = "Aula Familias"
+            manifestPlaceholders["appLabel"] = "Aula Familias ACP"
         }
     }
 

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/ui/acp_theme.dart';
 import 'family_data.dart';
 
 class FamilyCharts extends StatelessWidget {
@@ -32,8 +33,18 @@ class _Bars extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(title, style: theme.textTheme.titleMedium),
-          if (total == 0) Text(empty),
+          Row(
+            children: [
+              AcpIconTile(title == 'Jornadas cerradas'
+                ? Icons.fact_check_outlined : Icons.schedule_outlined),
+              const SizedBox(width: 12),
+              Expanded(child: Text(title, style: theme.textTheme.titleMedium)),
+            ],
+          ),
+          if (total == 0) ...[
+            const SizedBox(height: 12),
+            Text(empty, style: theme.textTheme.bodyMedium?.copyWith(color: acpMuted)),
+          ],
           for (final item in values.entries) ...[
             const SizedBox(height: 12),
             Text('${item.key} · ${item.value} de $total'),
