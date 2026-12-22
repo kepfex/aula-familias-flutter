@@ -35,22 +35,35 @@ class _StudentsScreenState extends State<StudentsScreen>
   void initState() {
     super.initState();
     current = widget.session;
-    probe = PushProbe(FirebaseGateway(), () {
-      if (mounted) setState(() {});
-    }, (value) async {
-      await widget.auth.api.request('/guardian/push-device',
-          token: current.token, method: value == null ? 'DELETE' : 'PUT',
-          body: value == null ? null : {'fcm_token': value});
-    }, onNotice: () {
-      if (!mounted || leaving) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Text('Recibiste un aviso del colegio.'),
-        action: SnackBarAction(label: 'Ver avisos', onPressed: () {
-          if (mounted && !leaving) navigate(2);
-        }),
-      ));
-      refreshData();
-    });
+    probe = PushProbe(
+      FirebaseGateway(),
+      () {
+        if (mounted) setState(() {});
+      },
+      (value) async {
+        await widget.auth.api.request(
+          '/guardian/push-device',
+          token: current.token,
+          method: value == null ? 'DELETE' : 'PUT',
+          body: value == null ? null : {'fcm_token': value},
+        );
+      },
+      onNotice: () {
+        if (!mounted || leaving) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Recibiste un aviso del colegio.'),
+            action: SnackBarAction(
+              label: 'Ver avisos',
+              onPressed: () {
+                if (mounted && !leaving) navigate(2);
+              },
+            ),
+          ),
+        );
+        refreshData();
+      },
+    );
     WidgetsBinding.instance.addObserver(this);
     loadStudents();
   }
@@ -131,7 +144,6 @@ class _StudentsScreenState extends State<StudentsScreen>
       }
     }
   }
-
 
   Future<void> logout() async {
     if (leaving || loading) return;
@@ -263,22 +275,24 @@ class _StudentsScreenState extends State<StudentsScreen>
     }
   }
 
-
   Future<void> markRead(RowData row) async {
     final version = generation;
     final id = row['id'] as int;
     if (fetching || paging || !reading.add(id)) return;
     setState(() {});
     try {
-      await widget.auth.api.request('$inbox/$id/read',
-          token: current.token, method: 'PUT');
+      await widget.auth.api.request(
+        '$inbox/$id/read',
+        token: current.token,
+        method: 'PUT',
+      );
       if (!valid(version)) return;
       setState(() {
         row['read_at'] = true;
         if (unread > 0) unread--;
       });
     } on ApiError {
-      if (valid(version)) {
+      if (mounted && valid(version)) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('No se pudo marcar como leído.')),
         );
@@ -294,10 +308,12 @@ class _StudentsScreenState extends State<StudentsScreen>
     child: Text(text, style: Theme.of(context).textTheme.titleMedium),
   );
 
-  Widget retry(String message) => Column(children: [
-    Text(message),
-    TextButton(onPressed: loadStudents, child: const Text('Reintentar')),
-  ]);
+  Widget retry(String message) => Column(
+    children: [
+      Text(message),
+      TextButton(onPressed: loadStudents, child: const Text('Reintentar')),
+    ],
+  );
 
   Widget selector() => Card(
     child: Padding(
@@ -346,33 +362,55 @@ class _StudentsScreenState extends State<StudentsScreen>
   }
 
   List<Widget> filters() => [
-    Center(child: Wrap(spacing: 8, children: [
-      for (final choice in Period.values)
-        ChoiceChip(
-          label: Text(choice.label),
-          selected: period == choice,
-          onSelected: (_) {
-            setState(() => period = choice);
-            refreshData();
-          },
+    Center(
+      child: Wrap(
+        spacing: 8,
+        children: [
+          for (final choice in Period.values)
+            ChoiceChip(
+              label: Text(choice.label),
+              selected: period == choice,
+              onSelected: (_) {
+                setState(() => period = choice);
+                refreshData();
+              },
+            ),
+        ],
+      ),
+    ),
+    Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        IconButton(
+          tooltip: 'Anterior',
+          onPressed: () => move(-1),
+          icon: const Icon(Icons.chevron_left),
         ),
-    ])),
-    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-      IconButton(tooltip: 'Anterior', onPressed: () => move(-1),
-          icon: const Icon(Icons.chevron_left)),
-      Flexible(child: TextButton.icon(
-        onPressed: chooseDate,
-        icon: const Icon(Icons.calendar_today_outlined),
-        label: Text(shortDay(isoDay(anchor))),
-      )),
-      IconButton(tooltip: 'Siguiente',
-          onPressed: period.move(anchor, 1).isAfter(limaToday()) ? null : () => move(1),
-          icon: const Icon(Icons.chevron_right)),
-    ]),
-    Center(child: TextButton(onPressed: () {
-      setState(() => anchor = limaToday());
-      refreshData();
-    }, child: const Text('Volver a hoy'))),
+        Flexible(
+          child: TextButton.icon(
+            onPressed: chooseDate,
+            icon: const Icon(Icons.calendar_today_outlined),
+            label: Text(shortDay(isoDay(anchor))),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Siguiente',
+          onPressed: period.move(anchor, 1).isAfter(limaToday())
+              ? null
+              : () => move(1),
+          icon: const Icon(Icons.chevron_right),
+        ),
+      ],
+    ),
+    Center(
+      child: TextButton(
+        onPressed: () {
+          setState(() => anchor = limaToday());
+          refreshData();
+        },
+        child: const Text('Volver a hoy'),
+      ),
+    ),
   ];
 
   Widget dayCard(RowData day, {bool today = false}) {
@@ -383,26 +421,37 @@ class _StudentsScreenState extends State<StudentsScreen>
       color: today ? Theme.of(context).colorScheme.primaryContainer : null,
       child: Padding(
         padding: const EdgeInsets.all(18),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('$title · ${closed ? day["label"] : "En curso"}',
-              style: Theme.of(context).textTheme.titleMedium),
-          if (marks.isEmpty) const Text('Sin marcaciones'),
-          for (final mark in marks)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Wrap(spacing: 10, children: [
-                Text(mark['time'] as String,
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                Text('${mark["event"]} · ${mark["label"]}'),
-              ]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '$title · ${closed ? day["label"] : "En curso"}',
+              style: Theme.of(context).textTheme.titleMedium,
             ),
-        ]),
+            if (marks.isEmpty) const Text('Sin marcaciones'),
+            for (final mark in marks)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Wrap(
+                  spacing: 10,
+                  children: [
+                    Text(
+                      mark['time'] as String,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text('${mark["event"]} · ${mark["label"]}'),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
 
   List<Widget> attendance() {
-    if (students.isEmpty) return [heading('Aún no tienes estudiantes vinculados.')];
+    if (students.isEmpty)
+      return [heading('Aún no tienes estudiantes vinculados.')];
     final data = report;
     final days = data == null ? <RowData>[] : rowsOf(data);
     final today = days.where((d) => d['date'] == isoDay(limaToday()));
@@ -412,23 +461,30 @@ class _StudentsScreenState extends State<StudentsScreen>
       if (reportError != null) retry(reportError!),
       if (data != null && tab == 0) ...[
         if (today.isEmpty)
-          Card(child: ListTile(
-            title: const Text('Hoy · Sin marcaciones'),
-            subtitle: Text(shortDay(isoDay(limaToday()))),
-          ))
+          Card(
+            child: ListTile(
+              title: const Text('Hoy · Sin marcaciones'),
+              subtitle: Text(shortDay(isoDay(limaToday()))),
+            ),
+          )
         else
           dayCard(today.first, today: true),
-        TextButton(onPressed: () {
-          anchor = limaToday();
-          period = Period.day;
-          navigate(1);
-        }, child: const Text('Ver historial de asistencia')),
+        TextButton(
+          onPressed: () {
+            anchor = limaToday();
+            period = Period.day;
+            navigate(1);
+          },
+          child: const Text('Ver historial de asistencia'),
+        ),
         heading('Este mes · hasta el ${shortDay(data["to"] as String)}'),
         FamilyCharts(days),
       ] else if (data != null) ...[
-        heading(data['from'] == data['to']
-            ? 'Registro del día'
-            : '${shortDay(data["from"] as String)} – ${shortDay(data["to"] as String)}'),
+        heading(
+          data['from'] == data['to']
+              ? 'Registro del día'
+              : '${shortDay(data["from"] as String)} – ${shortDay(data["to"] as String)}',
+        ),
         if (days.isEmpty) const Text('Sin registros en este periodo.'),
         for (final day in days) dayCard(day),
       ],
@@ -445,39 +501,54 @@ class _StudentsScreenState extends State<StudentsScreen>
       if (previous != date) cards.add(heading(date));
       previous = date;
       final fresh = row['read_at'] == null;
-      cards.add(Card(
-        color: fresh ? Theme.of(context).colorScheme.secondaryContainer : null,
-        child: ListTile(
-          leading: Icon(fresh ? Icons.mark_email_unread_outlined : Icons.drafts_outlined),
-          title: Text(names[row['student_id']] ?? 'Estudiante'),
-          subtitle: Text('${row["event"]} · ${stamp.substring(11, 16)}\n'
-              '${fresh ? "Marcar como leído" : "Leído"}'),
-          onTap: fresh && !reading.contains(row['id']) && !fetching && !paging
-              ? () => markRead(row) : null,
+      cards.add(
+        Card(
+          color: fresh
+              ? Theme.of(context).colorScheme.secondaryContainer
+              : null,
+          child: ListTile(
+            leading: Icon(
+              fresh ? Icons.mark_email_unread_outlined : Icons.drafts_outlined,
+            ),
+            title: Text(names[row['student_id']] ?? 'Estudiante'),
+            subtitle: Text(
+              '${row["event"]} · ${stamp.substring(11, 16)}\n'
+              '${fresh ? "Marcar como leído" : "Leído"}',
+            ),
+            onTap: fresh && !reading.contains(row['id']) && !fetching && !paging
+                ? () => markRead(row)
+                : null,
+          ),
         ),
-      ));
+      );
     }
     return [
       heading('Avisos de asistencia · $unread sin leer'),
       ...cards,
-      if (inboxError != null) retry(inboxError!)
-      else if (!fetching && notices.isEmpty) const Text('Todavía no hay avisos.'),
-      if (paging) const LinearProgressIndicator()
+      if (inboxError != null)
+        retry(inboxError!)
+      else if (!fetching && notices.isEmpty)
+        const Text('Todavía no hay avisos.'),
+      if (paging)
+        const LinearProgressIndicator()
       else if (next != null)
         TextButton(
-          onPressed: fetching || reading.isNotEmpty ? null :
-              () => fetchNotices(generation, more: true),
+          onPressed: fetching || reading.isNotEmpty
+              ? null
+              : () => fetchNotices(generation, more: true),
           child: const Text('Ver anteriores'),
         ),
     ];
   }
 
   List<Widget> options() => [
-    Card(child: ListTile(
-      leading: const Icon(Icons.account_circle_outlined),
-      title: Text(current.email),
-      subtitle: Text('Apoderado · ${current.code ?? "Sin código"}'),
-    )),
+    Card(
+      child: ListTile(
+        leading: const Icon(Icons.account_circle_outlined),
+        title: Text(current.email),
+        subtitle: Text('Apoderado · ${current.code ?? "Sin código"}'),
+      ),
+    ),
     DeviceStatus(probe),
     heading('Mis estudiantes'),
     for (final s in students)
@@ -491,8 +562,11 @@ class _StudentsScreenState extends State<StudentsScreen>
           navigate(0);
         },
       ),
-    OutlinedButton.icon(onPressed: loading ? null : logout,
-        icon: const Icon(Icons.logout), label: const Text('Cerrar sesión')),
+    OutlinedButton.icon(
+      onPressed: loading ? null : logout,
+      icon: const Icon(Icons.logout),
+      label: const Text('Cerrar sesión'),
+    ),
   ];
 
   @override
@@ -502,37 +576,54 @@ class _StudentsScreenState extends State<StudentsScreen>
     }
     return Scaffold(
       appBar: AppBar(
-        title: Text(['Aula Familias', 'Asistencia', 'Notificaciones', 'Mi cuenta'][tab]),
+        title: Text(
+          ['Aula Familias', 'Asistencia', 'Notificaciones', 'Mi cuenta'][tab],
+        ),
         actions: [
-          IconButton(tooltip: 'Actualizar', onPressed: loading ? null : loadStudents,
-              icon: const Icon(Icons.refresh)),
+          IconButton(
+            tooltip: 'Actualizar',
+            onPressed: loading ? null : loadStudents,
+            icon: const Icon(Icons.refresh),
+          ),
         ],
       ),
-      body: SafeArea(child: RefreshIndicator(
-        onRefresh: loadStudents,
-        child: ListView(
-          key: ValueKey(tab),
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (loading || fetching) const LinearProgressIndicator(),
-            if (error != null) retry(error!),
-            if (tab == 3) ...options()
-            else if (!loading && error == null) ...[
-              if (tab == 2) ...messages() else ...attendance(),
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: loadStudents,
+          child: ListView(
+            key: ValueKey(tab),
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (loading || fetching) const LinearProgressIndicator(),
+              if (error != null) retry(error!),
+              if (tab == 3)
+                ...options()
+              else if (!loading && error == null) ...[
+                if (tab == 2) ...messages() else ...attendance(),
+              ],
             ],
-          ],
+          ),
         ),
-      )),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
         onDestinationSelected: navigate,
         destinations: [
-          const NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Inicio'),
-          const NavigationDestination(icon: Icon(Icons.date_range), label: 'Asistencia'),
+          const NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            label: 'Inicio',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.date_range),
+            label: 'Asistencia',
+          ),
           NavigationDestination(
-            icon: Badge(isLabelVisible: unread > 0, label: Text('$unread'),
-                child: const Icon(Icons.notifications_outlined)),
+            icon: Badge(
+              isLabelVisible: unread > 0,
+              label: Text('$unread'),
+              child: const Icon(Icons.notifications_outlined),
+            ),
             label: 'Avisos',
           ),
           const NavigationDestination(icon: Icon(Icons.menu), label: 'Menú'),
