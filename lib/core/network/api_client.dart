@@ -1,4 +1,3 @@
-import 'dart:developer' as developer;
 import 'dart:async';
 import 'dart:convert';
 
@@ -6,10 +5,13 @@ import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
 
+enum ApiFailure { network, timeout, invalidResponse }
+
 class ApiError implements Exception {
   final String message;
   final int? status;
-  const ApiError(this.message, [this.status]);
+  final ApiFailure? failure;
+  const ApiError(this.message, [this.status, this.failure]);
 }
 
 class ApiClient {
@@ -50,26 +52,37 @@ class ApiClient {
         throw ApiError('El acceso de apoderado está deshabilitado.', status);
       }
       if (status == 422) {
-        throw ApiError('Revisa el formato del correo.', status);
+        throw ApiError(
+          path.endsWith('/login')
+              ? 'Revisa el formato del correo.'
+              : 'No se pudieron validar los datos enviados.',
+          status,
+        );
       }
       if (status < 200 || status >= 300) {
-        throw ApiError('Error HTTP $status en $path.', status);
+        throw ApiError('No se pudo completar la solicitud. Reintenta.', status);
       }
       if (path.endsWith('/logout')) return {};
       final json = jsonDecode(utf8.decode(response.bodyBytes));
       if (json is Map<String, dynamic>) return json;
       throw const FormatException();
     } on FormatException {
-      throw ApiError('Formato inesperado en $path.');
+      throw const ApiError(
+        'El servicio no respondió como se esperaba. Reintenta.',
+        null,
+        ApiFailure.invalidResponse,
+      );
     } on TimeoutException {
-      throw ApiError('Se agotó el tiempo de espera en $path.');
-    } on http.ClientException catch (e) {
-      assert(() {
-        developer.log('Conexión en $path: ${e.message}');
-        return true;
-      }());
-      throw ApiError(
-        'Falló la conexión en $path. Revisa Laravel y adb reverse.',
+      throw const ApiError(
+        'El servicio tardó demasiado en responder. Revisa tu conexión.',
+        null,
+        ApiFailure.timeout,
+      );
+    } on http.ClientException {
+      throw const ApiError(
+        'No se pudo conectar con el colegio. Revisa Internet y reintenta.',
+        null,
+        ApiFailure.network,
       );
     }
   }

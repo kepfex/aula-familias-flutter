@@ -143,6 +143,8 @@ void main() {
     await probe.activate();
     expect(probe.status, ProbeStatus.retrying);
     expect(gateway.requests, 1);
+    expect(probe.diagnostic?.code, 'AF-REGISTRO-TEMPORAL');
+    expect(probe.retryAfterSeconds, 5);
 
     await tester.pump(const Duration(seconds: 4));
     expect(gateway.requests, 1);
@@ -156,6 +158,8 @@ void main() {
     expect(gateway.requests, 3);
     expect(gateway.permissionRequests, 1);
     expect(probe.status, ProbeStatus.ready);
+    expect(probe.diagnostic, isNull);
+    expect(probe.retryAfterSeconds, isNull);
     expect(calls, ['first']);
     await tester.pump(const Duration(minutes: 2));
     expect(gateway.requests, 3);
@@ -194,6 +198,7 @@ void main() {
 
     await probe.activate();
     expect(probe.status, ProbeStatus.retrying);
+    expect(probe.diagnostic?.code, 'AF-VINCULO-SERVICIO');
     await tester.pump(const Duration(seconds: 5));
     expect(attempts, 2);
     expect(probe.status, ProbeStatus.ready);
@@ -214,6 +219,8 @@ void main() {
       expect(probe.status, ProbeStatus.failed);
       if (status == 412) {
         expect(probe.problem, contains('Cierra sesión'));
+        expect(probe.diagnostic?.code, 'AF-VINCULO-ALTA');
+        expect(probe.diagnostic?.offerRetry, isFalse);
       }
       await tester.pump(const Duration(minutes: 2));
       expect(attempts, 1);

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'push_diagnostic.dart';
 import 'push_probe.dart';
 
 class DeviceStatus extends StatelessWidget {
@@ -9,34 +10,84 @@ class DeviceStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = probe.status;
-    final label = switch (status) {
-      ProbeStatus.idle => 'Activa los avisos para esta cuenta.',
-      ProbeStatus.activating => 'Actualizando el registro del celular…',
-      ProbeStatus.denied => 'Permite las notificaciones en Ajustes de Android y vuelve a intentarlo.',
-      ProbeStatus.ready => 'Celular vinculado a tu cuenta.',
-      ProbeStatus.retrying || ProbeStatus.failed =>
-        probe.problem ?? 'Reintenta.',
+    final issue = probe.diagnostic;
+    final theme = Theme.of(context);
+    final title = switch (status) {
+      ProbeStatus.idle => 'Activa las notificaciones',
+      ProbeStatus.activating => 'Comprobando notificaciones',
+      ProbeStatus.denied => 'Permiso de notificaciones pendiente',
+      ProbeStatus.ready => 'Notificaciones vinculadas',
+      ProbeStatus.retrying => 'Intentando recuperar la vinculación',
+      ProbeStatus.failed => 'No se pudo comprobar la vinculación',
     };
+    final icon = switch (status) {
+      ProbeStatus.ready => Icons.check_circle_outline,
+      ProbeStatus.denied || ProbeStatus.failed => Icons.error_outline,
+      ProbeStatus.retrying => Icons.refresh,
+      _ => Icons.notifications_outlined,
+    };
+    final label = switch (status) {
+      ProbeStatus.idle => 'Activa los avisos de entrada y salida del colegio.',
+      ProbeStatus.activating => 'Estamos verificando los permisos y el registro de este celular.',
+      ProbeStatus.denied => 'Abre Ajustes de Android, busca Aula Familias y permite sus notificaciones. Después vuelve a comprobar.',
+      ProbeStatus.ready => 'Este celular está vinculado a tu cuenta. Recuerda mantener Internet y las notificaciones activados.',
+      ProbeStatus.retrying || ProbeStatus.failed =>
+        issue?.message ?? 'No se pudo completar la comprobación. Reintenta.',
+    };
+    final showIssue =
+        status == ProbeStatus.retrying || status == ProbeStatus.failed;
+    final canRetry = status != ProbeStatus.ready &&
+        status != ProbeStatus.activating &&
+        (!showIssue || issue?.offerRetry != false);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              status == ProbeStatus.ready ? 'FCM · Vinculado' : 'FCM · Este celular',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 6),
-            Text(label),
-            if (status != ProbeStatus.ready)
-              TextButton(
-                onPressed: status == ProbeStatus.activating
-                    ? null
-                    : () => probe.activate(),
-                child: Text(
-                  status == ProbeStatus.idle ? 'Activar avisos' : 'Reintentar',
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, color: theme.colorScheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(title, style: theme.textTheme.titleMedium),
                 ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(label),
+            if (status == ProbeStatus.activating) ...[
+              const SizedBox(height: 12),
+              const LinearProgressIndicator(),
+            ],
+            if (showIssue && issue != null) ...[
+              const SizedBox(height: 8),
+              Text(issue.guidance),
+              const SizedBox(height: 8),
+              Text(
+                'Código de soporte: ${issue.code}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+            if (status == ProbeStatus.retrying &&
+                probe.retryAfterSeconds != null) ...[
+              const SizedBox(height: 8),
+              Text('Reintento automático programado después de '
+                  '${probe.retryAfterSeconds} segundos.'),
+            ],
+            if (canRetry)
+              TextButton(
+                onPressed: () => probe.activate(
+                  ask: status == ProbeStatus.idle ||
+                      status == ProbeStatus.denied ||
+                      issue?.stage == PushStage.permission,
+                ),
+                child: Text(switch (status) {
+                  ProbeStatus.idle => 'Activar notificaciones',
+                  ProbeStatus.denied => 'Volver a comprobar',
+                  _ => 'Reintentar ahora',
+                }),
               ),
           ],
         ),

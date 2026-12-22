@@ -1,10 +1,8 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/services.dart';
-
 import '../../core/network/api_client.dart';
+import 'push_diagnostic.dart';
 
 abstract interface class PushGateway {
   Future<void> initialize();
@@ -16,10 +14,6 @@ abstract interface class PushGateway {
 }
 
 enum ProbeStatus { idle, activating, retrying, denied, ready, failed }
-
-class _EmptyPushToken implements Exception {
-  const _EmptyPushToken();
-}
 
 class PushProbe {
   final PushGateway gateway;
@@ -44,7 +38,15 @@ class PushProbe {
   ProbeStatus status = ProbeStatus.idle;
   String? token;
   String? lastMessage;
-  String? problem;
+  PushDiagnostic? diagnostic;
+  int? retryAfterSeconds;
+  String? get problem {
+    final issue = diagnostic;
+    if (issue == null) return null;
+    final delay = retryAfterSeconds;
+    return '${issue.message} ${issue.guidance}'
+        '${delay == null ? '' : ' Reintentaremos en $delay segundos.'}';
+  }
   StreamSubscription<String>? _tokens;
   StreamSubscription<String>? _messages;
   bool _disposed = false;
@@ -66,14 +68,14 @@ class PushProbe {
     if (_disposed || _checking) return;
     _checking = true;
     _allowed = false;
-    problem = null;
+    _clearDiagnostic();
     status = ProbeStatus.activating;
     changed();
-    var step = 'iniciar Firebase';
+    var step = PushStage.firebase;
     try {
       await gateway.initialize().timeout(const Duration(seconds: 15));
       if (_disposed) return;
-      step = 'consultar permisos';
+      step = PushStage.permission;
       final allowed = ask
           ? await gateway.allowNotifications()
           : await gateway.alreadyAllowed();
@@ -88,14 +90,14 @@ class PushProbe {
         lastMessage = message;
         onNotice?.call();
         changed();
-      }, onError: (Object e) => _fail('recibir el aviso', e));
+      }, onError: (Object e) => _fail(PushStage.messages, e));
       _tokens ??= gateway.tokens.listen((value) {
         if (!_disposed && _allowed && value.isNotEmpty) {
           unawaited(_sync(value, ProbeStatus.ready));
         }
-      }, onError: (Object e) => _fail('observar el token FCM', e));
+      }, onError: (Object e) => _fail(PushStage.tokenRefresh, e));
       final start = _revision;
-      step = 'obtener el token FCM';
+      step = PushStage.token;
       final value = await gateway.registrationToken().timeout(
         const Duration(seconds: 20),
       );
@@ -105,7 +107,7 @@ class PushProbe {
       } else if (value != null && value.isNotEmpty) {
         await _sync(value, ProbeStatus.ready);
       } else {
-        throw const _EmptyPushToken();
+        throw const EmptyPushToken();
       }
     } catch (e) {
       if (status != ProbeStatus.ready && status != ProbeStatus.retrying) {
@@ -122,6 +124,7 @@ class PushProbe {
     // Si el SDK renueva el token durante la espera, evita otra solicitud.
     _cancelRetry();
     final version = ++_revision;
+    _clearDiagnostic();
     status = ProbeStatus.activating;
     changed();
     _writes = _writes.then((_) async {
@@ -132,10 +135,10 @@ class PushProbe {
         _cancelRetry(reset: true);
         token = value;
         status = done;
-        problem = null;
+        _clearDiagnostic();
         changed();
       } catch (e) {
-        if (version == _revision) _fail('actualizar el vínculo en Laravel', e);
+        if (version == _revision) _fail(PushStage.linking, e);
       }
     });
     return _writes;
@@ -162,17 +165,13 @@ class PushProbe {
     });
   }
 
-  String? _sdkCode(Object error) {
-    final code = switch (error) {
-      FirebaseException e => e.code,
-      PlatformException e => e.code,
-      _ => null,
-    };
-    return code?.toLowerCase().replaceAll('_', '-');
+  void _clearDiagnostic() {
+    diagnostic = null;
+    retryAfterSeconds = null;
   }
 
   bool _isRetryable(Object error) {
-    if (error is TimeoutException || error is _EmptyPushToken) return true;
+    if (error is TimeoutException || error is EmptyPushToken) return true;
     if (error is ApiError) {
       final code = error.status;
       return code == null || code == 408 || code == 429 || code >= 500;
@@ -188,30 +187,28 @@ class PushProbe {
       'network-request-failed',
       'deadline-exceeded',
       'too-many-requests',
-    }.contains(_sdkCode(error));
+    }.contains(pushSdkCode(error));
   }
 
-  void _fail(String step, Object error) {
+  void _fail(PushStage step, Object error) {
     if (_disposed) return;
-    final code = error is ApiError ? error.status : null;
+    final issue = PushDiagnostic.fromFailure(step, error);
     developer.log(
-      'No se pudo $step (${error.runtimeType}, HTTP ${code ?? "—"}).',
+      'Diagnóstico de notificaciones: ${issue.code}',
       name: 'AulaFamilias',
     );
     token = null;
-    final retryable = step != 'recibir el aviso' && _isRetryable(error);
+    final retryable = step != PushStage.messages && _isRetryable(error);
     if (retryable && status == ProbeStatus.retrying) return;
+    diagnostic = issue;
     if (retryable && _retryIndex < retryDelays.length) {
       final delay = retryDelays[_retryIndex++];
       status = ProbeStatus.retrying;
-      problem = 'No se pudo $step. Reintentaremos en '
-          '${delay.inSeconds} segundos.';
+      retryAfterSeconds = delay.inSeconds;
       _scheduleRetry();
     } else {
       _cancelRetry();
-      problem = code == 412
-          ? 'Cierra sesión y vuelve a ingresar para vincular este celular.'
-          : 'No se pudo $step. Reintenta.';
+      retryAfterSeconds = null;
       status = ProbeStatus.failed;
     }
     changed();
@@ -224,5 +221,6 @@ class PushProbe {
     _messages?.cancel();
     token = null;
     lastMessage = null;
+    _clearDiagnostic();
   }
 }
