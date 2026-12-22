@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/services.dart';
+
 import '../../core/network/api_client.dart';
 
 abstract interface class PushGateway {
@@ -12,13 +15,30 @@ abstract interface class PushGateway {
   Stream<String> get messages;
 }
 
-enum ProbeStatus { idle, activating, denied, ready, failed }
+enum ProbeStatus { idle, activating, retrying, denied, ready, failed }
+
+class _EmptyPushToken implements Exception {
+  const _EmptyPushToken();
+}
 
 class PushProbe {
   final PushGateway gateway;
   final void Function() changed;
   final Future<void> Function(String? token) register;
-  PushProbe(this.gateway, this.changed, this.register, {this.onNotice});
+  PushProbe(
+    this.gateway,
+    this.changed,
+    this.register, {
+    this.onNotice,
+    this.retryDelays = const [
+      Duration(seconds: 5),
+      Duration(seconds: 15),
+      Duration(seconds: 30),
+      Duration(seconds: 60),
+    ],
+  });
+
+  final List<Duration> retryDelays;
   final void Function()? onNotice;
 
   ProbeStatus status = ProbeStatus.idle;
@@ -31,9 +51,18 @@ class PushProbe {
   bool _checking = false;
   bool _allowed = false;
   int _revision = 0;
+  int _retryIndex = 0;
+  Timer? _retryTimer;
   Future<void> _writes = Future.value();
 
   Future<void> activate({bool ask = true}) async {
+    if (_disposed || _checking) return;
+    // Un toque manual o una vuelta a la app inicia un nuevo ciclo.
+    _cancelRetry(reset: true);
+    await _activate(ask: ask);
+  }
+
+  Future<void> _activate({required bool ask}) async {
     if (_disposed || _checking) return;
     _checking = true;
     _allowed = false;
@@ -76,16 +105,22 @@ class PushProbe {
       } else if (value != null && value.isNotEmpty) {
         await _sync(value, ProbeStatus.ready);
       } else {
-        throw StateError('Token vacío');
+        throw const _EmptyPushToken();
       }
     } catch (e) {
-      if (status != ProbeStatus.ready) _fail(step, e);
+      if (status != ProbeStatus.ready && status != ProbeStatus.retrying) {
+        _fail(step, e);
+      }
     } finally {
       _checking = false;
+      _scheduleRetry();
     }
   }
 
   Future<void> _sync(String? value, ProbeStatus done) {
+    if (_disposed) return Future.value();
+    // Si el SDK renueva el token durante la espera, evita otra solicitud.
+    _cancelRetry();
     final version = ++_revision;
     status = ProbeStatus.activating;
     changed();
@@ -94,6 +129,7 @@ class PushProbe {
       try {
         await register(value);
         if (_disposed || version != _revision) return;
+        _cancelRetry(reset: true);
         token = value;
         status = done;
         problem = null;
@@ -105,6 +141,56 @@ class PushProbe {
     return _writes;
   }
 
+  void _cancelRetry({bool reset = false}) {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    if (reset) _retryIndex = 0;
+  }
+
+  void _scheduleRetry() {
+    // Si falla una escritura mientras getToken sigue pendiente, espera
+    // al finally de _activate para que no haya dos activaciones simultáneas.
+    if (_disposed ||
+        _checking ||
+        _retryTimer != null ||
+        status != ProbeStatus.retrying) {
+      return;
+    }
+    _retryTimer = Timer(retryDelays[_retryIndex - 1], () {
+      _retryTimer = null;
+      unawaited(_activate(ask: false));
+    });
+  }
+
+  String? _sdkCode(Object error) {
+    final code = switch (error) {
+      FirebaseException e => e.code,
+      PlatformException e => e.code,
+      _ => null,
+    };
+    return code?.toLowerCase().replaceAll('_', '-');
+  }
+
+  bool _isRetryable(Object error) {
+    if (error is TimeoutException || error is _EmptyPushToken) return true;
+    if (error is ApiError) {
+      final code = error.status;
+      return code == null || code == 408 || code == 429 || code >= 500;
+    }
+    // FlutterFire puede envolver SERVICE_NOT_AVAILABLE como "unknown".
+    // No reintentar indefinidamente errores permanentes de configuración.
+    return const {
+      'unknown',
+      'internal',
+      'internal-error',
+      'unavailable',
+      'service-not-available',
+      'network-request-failed',
+      'deadline-exceeded',
+      'too-many-requests',
+    }.contains(_sdkCode(error));
+  }
+
   void _fail(String step, Object error) {
     if (_disposed) return;
     final code = error is ApiError ? error.status : null;
@@ -112,16 +198,28 @@ class PushProbe {
       'No se pudo $step (${error.runtimeType}, HTTP ${code ?? "—"}).',
       name: 'AulaFamilias',
     );
-    problem = code == 412
-        ? 'Cierra sesión y vuelve a ingresar para vincular este celular.'
-        : 'No se pudo $step. Reintenta.';
     token = null;
-    status = ProbeStatus.failed;
+    final retryable = step != 'recibir el aviso' && _isRetryable(error);
+    if (retryable && status == ProbeStatus.retrying) return;
+    if (retryable && _retryIndex < retryDelays.length) {
+      final delay = retryDelays[_retryIndex++];
+      status = ProbeStatus.retrying;
+      problem = 'No se pudo $step. Reintentaremos en '
+          '${delay.inSeconds} segundos.';
+      _scheduleRetry();
+    } else {
+      _cancelRetry();
+      problem = code == 412
+          ? 'Cierra sesión y vuelve a ingresar para vincular este celular.'
+          : 'No se pudo $step. Reintenta.';
+      status = ProbeStatus.failed;
+    }
     changed();
   }
 
   void dispose() {
     _disposed = true;
+    _cancelRetry();
     _tokens?.cancel();
     _messages?.cancel();
     token = null;

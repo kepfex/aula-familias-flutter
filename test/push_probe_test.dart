@@ -1,12 +1,21 @@
 import 'dart:async';
 
+import 'package:aula_familias/core/network/api_client.dart';
 import 'package:aula_familias/features/notifications/push_probe.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class FakeGateway implements PushGateway {
   bool allowed = true;
   bool offline = false;
   int requests = 0;
+  int permissionRequests = 0;
+  int tokenFailures = 0;
+  Object tokenError = FirebaseException(
+    plugin: 'firebase_messaging',
+    code: 'unknown',
+    message: 'SERVICE_NOT_AVAILABLE',
+  );
   final updates = StreamController<String>.broadcast(sync: true);
   final notices = StreamController<String>.broadcast(sync: true);
   @override
@@ -17,10 +26,18 @@ class FakeGateway implements PushGateway {
   @override
   Future<bool> alreadyAllowed() async => allowed;
   @override
-  Future<bool> allowNotifications() async => allowed;
+  Future<bool> allowNotifications() async {
+    permissionRequests++;
+    return allowed;
+  }
+
   @override
   Future<String?> registrationToken() async {
     requests++;
+    if (tokenFailures > 0) {
+      tokenFailures--;
+      throw tokenError;
+    }
     return 'first';
   }
 
@@ -112,4 +129,166 @@ void main() {
       expect(probe.token, isNull);
     },
   );
+
+  testWidgets('Recupera FCM con espera progresiva sin volver a pedir permiso', (
+    tester,
+  ) async {
+    gateway.tokenFailures = 2;
+    final calls = <String?>[];
+    probe.dispose();
+    probe = PushProbe(gateway, () {}, (value) async {
+      calls.add(value);
+    }, retryDelays: const [Duration(seconds: 5), Duration(seconds: 15)]);
+
+    await probe.activate();
+    expect(probe.status, ProbeStatus.retrying);
+    expect(gateway.requests, 1);
+
+    await tester.pump(const Duration(seconds: 4));
+    expect(gateway.requests, 1);
+    await tester.pump(const Duration(seconds: 1));
+    expect(gateway.requests, 2);
+    expect(probe.status, ProbeStatus.retrying);
+
+    await tester.pump(const Duration(seconds: 14));
+    expect(gateway.requests, 2);
+    await tester.pump(const Duration(seconds: 1));
+    expect(gateway.requests, 3);
+    expect(gateway.permissionRequests, 1);
+    expect(probe.status, ProbeStatus.ready);
+    expect(calls, ['first']);
+    await tester.pump(const Duration(minutes: 2));
+    expect(gateway.requests, 3);
+  });
+
+  testWidgets('Agota los reintentos sin mantener un bucle infinito', (
+    tester,
+  ) async {
+    gateway.tokenFailures = 10;
+    probe.dispose();
+    probe = PushProbe(
+      gateway,
+      () {},
+      (_) async {},
+      retryDelays: const [Duration(seconds: 5), Duration(seconds: 15)],
+    );
+
+    await probe.activate();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 15));
+    expect(probe.status, ProbeStatus.failed);
+    expect(gateway.requests, 3);
+    await tester.pump(const Duration(minutes: 2));
+    expect(gateway.requests, 3);
+    expect(gateway.permissionRequests, 1);
+  });
+
+  testWidgets('Reintenta un fallo temporal al registrar en Laravel', (
+    tester,
+  ) async {
+    var attempts = 0;
+    probe.dispose();
+    probe = PushProbe(gateway, () {}, (_) async {
+      if (++attempts == 1) throw const ApiError('No disponible', 503);
+    }, retryDelays: const [Duration(seconds: 5)]);
+
+    await probe.activate();
+    expect(probe.status, ProbeStatus.retrying);
+    await tester.pump(const Duration(seconds: 5));
+    expect(attempts, 2);
+    expect(probe.status, ProbeStatus.ready);
+    expect(gateway.permissionRequests, 1);
+  });
+
+  testWidgets('No reintenta conflictos ni sesiones que requieren autenticar', (
+    tester,
+  ) async {
+    for (final status in [401, 403, 409, 412]) {
+      var attempts = 0;
+      probe.dispose();
+      probe = PushProbe(gateway, () {}, (_) async {
+        attempts++;
+        throw ApiError('No autorizado', status);
+      }, retryDelays: const [Duration(seconds: 5)]);
+      await probe.activate();
+      expect(probe.status, ProbeStatus.failed);
+      if (status == 412) {
+        expect(probe.problem, contains('Cierra sesión'));
+      }
+      await tester.pump(const Duration(minutes: 2));
+      expect(attempts, 1);
+    }
+  });
+
+  testWidgets('Cancela el reintento si el SDK entrega un token actualizado', (
+    tester,
+  ) async {
+    gateway.tokenFailures = 1;
+    final calls = <String?>[];
+    probe.dispose();
+    probe = PushProbe(gateway, () {}, (value) async {
+      calls.add(value);
+    }, retryDelays: const [Duration(seconds: 5)]);
+    await probe.activate();
+    expect(probe.status, ProbeStatus.retrying);
+    gateway.updates.add('renewed');
+    await tester.pump();
+    expect(probe.status, ProbeStatus.ready);
+    expect(calls, ['renewed']);
+    await tester.pump(const Duration(minutes: 2));
+    expect(gateway.requests, 1);
+  });
+
+  testWidgets('Cancela el temporizador al cerrar la pantalla', (tester) async {
+    gateway.tokenFailures = 1;
+    await probe.activate();
+    expect(probe.status, ProbeStatus.retrying);
+    probe.dispose();
+    await tester.pump(const Duration(minutes: 2));
+    expect(gateway.requests, 1);
+  });
+
+  testWidgets('Reintentar manualmente cancela el reintento pendiente', (
+    tester,
+  ) async {
+    probe.dispose();
+
+    // Crear la instancia dentro del entorno de tiempo simulado.
+    probe = PushProbe(
+      gateway,
+      () {},
+      (_) async {},
+      retryDelays: const [Duration(seconds: 5)],
+    );
+
+    gateway.tokenFailures = 1;
+
+    await probe.activate();
+    expect(probe.status, ProbeStatus.retrying);
+
+    await probe.activate();
+    expect(probe.status, ProbeStatus.ready);
+
+    await tester.pump(const Duration(minutes: 2));
+
+    expect(gateway.requests, 2);
+  });
+
+  testWidgets('Respeta la revocación de permisos durante la espera', (
+    tester,
+  ) async {
+    gateway.tokenFailures = 1;
+    final calls = <String?>[];
+    probe.dispose();
+    probe = PushProbe(gateway, () {}, (value) async {
+      calls.add(value);
+    }, retryDelays: const [Duration(seconds: 5)]);
+    await probe.activate();
+    gateway.allowed = false;
+    await tester.pump(const Duration(seconds: 5));
+    expect(probe.status, ProbeStatus.idle);
+    expect(gateway.requests, 1);
+    expect(gateway.permissionRequests, 1);
+    expect(calls, [null]);
+  });
 }

@@ -14,7 +14,8 @@ class DeviceStatus extends StatelessWidget {
       ProbeStatus.activating => 'Actualizando el registro del celular…',
       ProbeStatus.denied => 'Permite las notificaciones en Ajustes de Android y vuelve a intentarlo.',
       ProbeStatus.ready => 'Celular vinculado a tu cuenta.',
-      ProbeStatus.failed => probe.problem ?? 'Reintenta.',
+      ProbeStatus.retrying || ProbeStatus.failed =>
+        probe.problem ?? 'Reintenta.',
     };
     return Card(
       child: Padding(
