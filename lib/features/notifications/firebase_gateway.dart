@@ -1,7 +1,8 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/services.dart';
 
-import '../../firebase_options.dart';
+import '../../core/config/api_config.dart';
 import 'push_probe.dart';
 
 class FirebaseGateway implements PushGateway {
@@ -9,9 +10,16 @@ class FirebaseGateway implements PushGateway {
 
   @override
   Future<void> initialize() async {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
+    final expected = ApiConfig.firebaseProjectFor(appFlavor);
+    // Android obtiene las opciones nativas del JSON de la variante Gradle.
+    final app = await Firebase.initializeApp();
+    if (app.options.projectId != expected) {
+      throw FirebaseException(
+        plugin: 'firebase_core',
+        code: 'wrong-environment',
+        message: 'La configuración Firebase no coincide con la variante.',
+      );
+    }
   }
 
   @override

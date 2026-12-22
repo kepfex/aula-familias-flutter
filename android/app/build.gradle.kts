@@ -32,6 +32,20 @@ android {
         versionName = flutter.versionName
     }
 
+    // El paquete de producción conserva su identidad; DEV se instala aparte.
+    flavorDimensions += "environment"
+    productFlavors {
+        create("dev") {
+            dimension = "environment"
+            applicationIdSuffix = ".dev"
+            manifestPlaceholders["appLabel"] = "Aula Familias DEV"
+        }
+        create("prod") {
+            dimension = "environment"
+            manifestPlaceholders["appLabel"] = "Aula Familias"
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
