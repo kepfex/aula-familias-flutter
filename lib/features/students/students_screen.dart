@@ -7,6 +7,7 @@ import '../auth/auth_service.dart';
 import '../auth/session.dart';
 import '../notifications/device_status.dart';
 import '../notifications/firebase_gateway.dart';
+import '../notifications/notification_intro.dart';
 import '../notifications/push_probe.dart';
 import 'family_data.dart';
 import 'family_charts.dart';
@@ -30,11 +31,13 @@ class _StudentsScreenState extends State<StudentsScreen>
   bool loading = false;
   bool leaving = false;
   Timer? renewal;
+  late final NotificationIntroPreference notificationIntro;
 
   @override
   void initState() {
     super.initState();
     current = widget.session;
+    notificationIntro = NotificationIntroPreference.forSession(current);
     probe = PushProbe(
       FirebaseGateway(),
       () {
@@ -65,7 +68,28 @@ class _StudentsScreenState extends State<StudentsScreen>
       },
     );
     WidgetsBinding.instance.addObserver(this);
+    unawaited(loadNotificationIntro());
     loadStudents();
+  }
+
+  Future<void> loadNotificationIntro() async {
+    await notificationIntro.load();
+    if (mounted && !leaving) setState(() {});
+  }
+
+  void chooseNotificationIntro({required bool activate}) {
+    if (!mounted ||
+        leaving ||
+        loading ||
+        !notificationIntro.shouldShow(probe.status)) {
+      return;
+    }
+    // Ocultar inmediatamente para evitar una segunda activación por doble toque.
+    unawaited(notificationIntro.dismiss());
+    setState(() {
+      if (activate) tab = 3; // Mi cuenta informa el estado de la vinculación.
+    });
+    if (activate) unawaited(probe.activate());
   }
 
   @override
@@ -600,6 +624,11 @@ class _StudentsScreenState extends State<StudentsScreen>
               if (tab == 3)
                 ...options()
               else if (!loading && error == null) ...[
+                if (tab == 0 && notificationIntro.shouldShow(probe.status))
+                  NotificationIntroCard(
+                    onActivate: () => chooseNotificationIntro(activate: true),
+                    onLater: () => chooseNotificationIntro(activate: false),
+                  ),
                 if (tab == 2) ...messages() else ...attendance(),
               ],
             ],
