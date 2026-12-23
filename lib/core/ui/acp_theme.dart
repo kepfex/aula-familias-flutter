@@ -140,7 +140,7 @@ class AcpTone {
 
   static AcpTone attendance(String label) => switch (label) {
     'Presente' || 'A tiempo' => success,
-    'Tarde' || 'Asistencia parcial' => warning,
+    'Tarde' || 'Asistencia parcial' || 'Anticipado' || 'Sin coincidencia' => warning,
     'Ausente' => error,
     'Justificado' || 'En curso' => info,
     _ => neutral,

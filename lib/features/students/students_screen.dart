@@ -10,7 +10,9 @@ import '../notifications/device_status.dart';
 import '../notifications/firebase_gateway.dart';
 import '../notifications/notification_intro.dart';
 import '../notifications/push_probe.dart';
+import 'attendance_notice_card.dart';
 import 'family_data.dart';
+import 'guardian_account_card.dart';
 import 'family_charts.dart';
 import 'student.dart';
 import 'student_selector.dart';
@@ -57,7 +59,7 @@ class _StudentsScreenState extends State<StudentsScreen>
         if (!mounted || leaving) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Recibiste un aviso del colegio.'),
+            content: Text(probe.lastMessage ?? 'Recibiste un aviso del colegio.'),
             action: SnackBarAction(
               label: 'Ver avisos',
               onPressed: () {
@@ -137,13 +139,21 @@ class _StudentsScreenState extends State<StudentsScreen>
     try {
       current = await widget.auth.renewIfNeeded(current);
       final service = StudentService(widget.auth.api);
+      Future<List<Student>> fetch() async {
+        if (tab == 3) {
+          final profile = await widget.auth.api.request('/auth/me',
+            token: current.token);
+          current = Session.fromProfile(current.token, profile);
+        }
+        return service.students(current.token);
+      }
       List<Student> rows;
       try {
-        rows = await service.students(current.token);
+        rows = await fetch();
       } on ApiError catch (e) {
         if (e.status != 401) rethrow;
         current = await widget.auth.renewIfNeeded(current, force: true);
-        rows = await service.students(current.token);
+        rows = await fetch();
       }
       if (!mounted) return;
       students = rows;
@@ -566,45 +576,13 @@ class _StudentsScreenState extends State<StudentsScreen>
       if (previous != date) cards.add(heading(date));
       previous = date;
       final fresh = row['read_at'] == null;
-      cards.add(
-        Card(
-          color: fresh
-              ? Theme.of(context).colorScheme.secondaryContainer
-              : null,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(color: fresh ? AcpTone.info.border : acpBorder),
-          ),
-          child: ListTile(
-            contentPadding: const EdgeInsets.all(14),
-            leading: AcpIconTile(
-              fresh ? Icons.mark_email_unread_outlined : Icons.drafts_outlined,
-              tone: fresh ? AcpTone.info : AcpTone.neutral,
-            ),
-            title: Text(names[row['student_id']] ?? 'Estudiante',
-              style: Theme.of(context).textTheme.titleMedium),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 5),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('${row["event"]} · ${stamp.substring(11, 16)}'),
-                  const SizedBox(height: 4),
-                  Text(fresh ? 'Marcar como leído' : 'Leído',
-                    style: TextStyle(
-                      color: fresh ? acpBlue : acpMuted,
-                      fontWeight: fresh ? FontWeight.w700 : FontWeight.w400,
-                    )),
-                ],
-              ),
-            ),
-            onTap: fresh && !reading.contains(row['id']) && !fetching && !paging
-                ? () => markRead(row)
-                : null,
-          ),
-        ),
-      );
+      cards.add(AttendanceNoticeCard(
+        row,
+        fallbackName: names[row['student_id']],
+        onRead: fresh && !reading.contains(row['id']) && !fetching && !paging
+            ? () => markRead(row)
+            : null,
+      ));
     }
     return [
       Padding(
@@ -639,15 +617,7 @@ class _StudentsScreenState extends State<StudentsScreen>
   }
 
   List<Widget> options() => [
-    Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(14),
-        leading: const AcpIconTile(Icons.person_outline),
-        title: Text(current.email,
-          style: Theme.of(context).textTheme.titleMedium),
-        subtitle: Text('Apoderado · ${current.code ?? "Sin código"}'),
-      ),
-    ),
+    GuardianAccountCard(current),
     DeviceStatus(probe),
     heading('Mis estudiantes'),
     if (students.isEmpty && !loading && error == null)

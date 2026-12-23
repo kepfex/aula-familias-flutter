@@ -7,8 +7,20 @@ class Session {
   final DateTime expiresAt;
   final String email;
   final String? code;
+  final String? fullName;
+  final String? phone;
+  final String? contactEmail;
 
-  const Session(this.token, this.expiresAt, this.email, this.code);
+  const Session(this.token, this.expiresAt, this.email, this.code, {
+    this.fullName,
+    this.phone,
+    this.contactEmail,
+  });
+
+  static String? _optionalText(Object? value) {
+    if (value is! String || value.trim().isEmpty) return null;
+    return value.trim();
+  }
 
   // Solo sirve para programar el refresco. Laravel valida la firma y el perfil.
   static DateTime expiration(String token) {
@@ -37,11 +49,17 @@ class Session {
     if (profiles is! List) throw const ApiError('Falta la lista de perfiles.');
     for (final profile in profiles.whereType<Map<String, dynamic>>()) {
       if (profile['type'] == 'guardian') {
+        final contact = data['guardian_profile'];
+        final details = contact is Map<String, dynamic>
+            ? contact : <String, dynamic>{};
         return Session(
           token,
           expiration(token),
           data['email']?.toString() ?? '',
           profile['code']?.toString(),
+          fullName: _optionalText(details['full_name']),
+          phone: _optionalText(details['phone']),
+          contactEmail: _optionalText(details['contact_email']),
         );
       }
     }
